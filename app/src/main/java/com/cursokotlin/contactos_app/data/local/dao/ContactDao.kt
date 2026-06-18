@@ -37,4 +37,8 @@ interface ContactDao {
     // Borra a un contacto para siempre de la agenda
     @Delete
     suspend fun deleteContact(contact: Contact)
+
+    // Obtiene el ID mínimo para calcular los IDs negativos de contactos creados offline
+    @Query("SELECT MIN(id) FROM contacts")
+    suspend fun getMinId(): Long?
 }

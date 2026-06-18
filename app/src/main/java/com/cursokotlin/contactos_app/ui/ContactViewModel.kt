@@ -1,41 +1,94 @@
 package com.cursokotlin.contactos_app.ui
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.cursokotlin.contactos_app.data.model.Contact
 import com.cursokotlin.contactos_app.data.repository.ContactRepository
+import com.cursokotlin.contactos_app.sync.NetworkMonitor
+import com.cursokotlin.contactos_app.sync.SyncScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * ViewModel de Contactos.
+ *
+ * Responsabilidades:
+ *   - Exponer la lista de contactos y favoritos como StateFlow.
+ *   - Exponer el estado de conectividad (isOnline) para la UI.
+ *   - Auto-sincronizar cuando vuelve la conexión a internet.
+ *   - Delegar todas las operaciones CRUD al repositorio.
+ */
+class ContactViewModel(
+    private val repository: ContactRepository,
+    private val context: Context
+) : ViewModel() {
 
- // Aqui el ViewModel es nuestro  Cerebro de la pantalla.
- //lo cual su trabajo es mantener toda la información lista para mostrarse y
- // para reaccionar cuando el usuario hace clic en algo.
- // Se comunica con el Repositorio para pedir o guardar datos.
+    // ─────────────────────────────────────────────────────────────────────────
+    // MONITOR DE RED
+    // ─────────────────────────────────────────────────────────────────────────
 
-class ContactViewModel(private val repository: ContactRepository) : ViewModel() {
+    private val networkMonitor = NetworkMonitor(context)
 
-    // Esta es la lista completa de contactos que siempre está viva
+    /**
+     * Estado de conectividad observable desde la UI.
+     * true  → hay internet
+     * false → modo offline
+     */
+    val isOnline: StateFlow<Boolean> = networkMonitor.isOnline
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), networkMonitor.isConnected())
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // INICIALIZACIÓN
+    // ─────────────────────────────────────────────────────────────────────────
+
+    init {
+        // Sincronizar al arrancar la app
+        syncContacts()
+
+        // Registrar la tarea periódica de WorkManager
+        SyncScheduler.schedulePeriodic(context)
+
+        // Observar cambios de conectividad:
+        // Cuando vuelve la conexión, disparar sincronización automática
+        networkMonitor.isOnline
+            .onEach { online ->
+                if (online) {
+                    // La conexión regresó → procesar la cola pendiente
+                    SyncScheduler.syncNow(context)
+                    syncContacts()
+                }
+            }
+            .launchIn(viewModelScope)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // LISTAS DE CONTACTOS
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /** Lista completa de contactos, ordenada por nombre */
     val allContacts: StateFlow<List<Contact>> = repository.allContacts
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // Esta lista solo contiene a tus contactos favoritos
+    /** Solo los contactos marcados como favoritos */
     val favoriteContacts: StateFlow<List<Contact>> = repository.favoriteContacts
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // Aquí guardamos el contacto que el usuario seleccionó para ver o editar
+    // ─────────────────────────────────────────────────────────────────────────
+    // CONTACTO SELECCIONADO
+    // ─────────────────────────────────────────────────────────────────────────
+
     private val _selectedContact = MutableStateFlow<Contact?>(null)
     val selectedContact: StateFlow<Contact?> = _selectedContact.asStateFlow()
-
-
-     // Aqui busca a un contacto por su ID y lo guarda en "_selectedContact"
 
     fun fetchContactById(id: Long) {
         viewModelScope.launch {
@@ -45,60 +98,78 @@ class ContactViewModel(private val repository: ContactRepository) : ViewModel() 
         }
     }
 
+    fun clearSelectedContact() {
+        _selectedContact.value = null
+    }
 
-    // Aqui pedimos  los detalles de un contacto usando su ID
+    // ─────────────────────────────────────────────────────────────────────────
+    // CONSULTAS
+    // ─────────────────────────────────────────────────────────────────────────
+
     suspend fun getContactById(id: Long): Contact? = withContext(Dispatchers.IO) {
         repository.getContactById(id)
     }
-
-
-     //Aqui buscamos si ya existe alguien con este correo electrónico
 
     suspend fun getContactByEmail(email: String): Contact? = withContext(Dispatchers.IO) {
         repository.getContactByEmail(email)
     }
 
+    // ─────────────────────────────────────────────────────────────────────────
+    // OPERACIONES CRUD
+    // ─────────────────────────────────────────────────────────────────────────
 
-    //Aqui mandamos  la orden de guardar un nuevo contacto
+    /**
+     * Sincroniza los contactos de la API con la base de datos local.
+     * Falla silenciosamente si no hay conexión.
+     */
+    fun syncContacts() {
+        viewModelScope.launch {
+            repository.syncWithApi()
+        }
+    }
 
+    /**
+     * Crea un nuevo contacto.
+     * Flujo: Room local → SyncAction encolada → SyncWorker en background.
+     */
     fun insert(contact: Contact) = viewModelScope.launch(Dispatchers.IO) {
         repository.insert(contact)
     }
 
-
-     // Actualiza los datos de un contacto que ya existía
-
+    /**
+     * Actualiza un contacto existente.
+     * Flujo: Room local → SyncAction encolada → SyncWorker en background.
+     */
     fun update(contact: Contact) = viewModelScope.launch(Dispatchers.IO) {
         repository.update(contact)
     }
 
-
-     //Borra definitivamente un contacto de la lista
+    /**
+     * Elimina un contacto.
+     * Flujo: Room local → SyncAction DELETE encolada → SyncWorker en background.
+     */
     fun delete(contact: Contact) = viewModelScope.launch(Dispatchers.IO) {
         repository.delete(contact)
     }
-    
 
-    // Pone o quita la estrellita de favorito a un contacto
-
+    /** Alterna la estrellita de favorito de un contacto */
     fun toggleFavorite(contact: Contact) = viewModelScope.launch(Dispatchers.IO) {
         repository.update(contact.copy(isFavorite = !contact.isFavorite))
     }
-
-     //Limpia el contacto seleccionado lo cual se usa al cerrar pantallas
-
-    fun clearSelectedContact() {
-        _selectedContact.value = null
-    }
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// FACTORY
+// ─────────────────────────────────────────────────────────────────────────────
 
-class ContactViewModelFactory(private val repository: ContactRepository) :
-    ViewModelProvider.Factory {
+class ContactViewModelFactory(
+    private val repository: ContactRepository,
+    private val context: Context
+) : ViewModelProvider.Factory {
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(ContactViewModel::class.java)) {
             @Suppress("UNCHECKED_CAST")
-            return ContactViewModel(repository) as T
+            return ContactViewModel(repository, context) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class")
     }

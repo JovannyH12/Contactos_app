@@ -2,3 +2,13 @@ services:
   contactos_app:
     build: .
     container_name: contactos_app
+
+  contactos_backend:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: contactos_backend
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./server:/var/www/html

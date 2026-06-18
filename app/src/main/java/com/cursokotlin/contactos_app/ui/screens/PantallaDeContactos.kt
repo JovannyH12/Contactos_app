@@ -41,6 +41,8 @@ import com.cursokotlin.contactos_app.ui.ContactViewModel
 import com.cursokotlin.contactos_app.ui.components.detail.ProfessionalDeleteDialog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material.icons.rounded.Wifi
 
 
 // Aquí es donde el usuario puede ver todos sus contactos, buscarlos por nombre o teléfono,
@@ -55,6 +57,13 @@ fun PantallaDeContactos(
 ) {
     // Obtenemos la lista de contactos desde el "cerebro" de la app
     val contacts by viewModel.allContacts.collectAsState()
+
+    // Estado de conectividad para mostrar el banner offline
+    val isOnline by viewModel.isOnline.collectAsState()
+
+    LaunchedEffect(Unit) {
+        viewModel.syncContacts()
+    }
 
     // Aquí guardamos lo que el usuario escribe en la barrita de búsqueda
     var searchQuery by remember { mutableStateOf("") }
@@ -89,6 +98,41 @@ fun PantallaDeContactos(
                     .statusBarsPadding()
                     .padding(top = 8.dp, bottom = 8.dp)
             ) {
+                // ── Banner de estado offline ──────────────────────────────
+                AnimatedVisibility(
+                    visible = !isOnline,
+                    enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+                    exit  = slideOutVertically(targetOffsetY = { -it }) + fadeOut()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(Color(0xFFDC2626), Color(0xFFB91C1C))
+                                )
+                            )
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            Icons.Rounded.WifiOff,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Sin conexión · Los cambios se sincronizarán al reconectarse",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+                // ── Fin banner offline ────────────────────────────────────
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

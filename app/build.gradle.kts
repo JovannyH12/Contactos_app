@@ -50,17 +50,23 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)
-    
+
     // Coil for images
     implementation(libs.coil.compose)
-    
+
     // Navigation
     implementation(libs.androidx.navigation.compose)
-    
+
     // Room
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
+
+    // WorkManager — para la cola de sincronización en segundo plano
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
+
+    // Lifecycle Process — para observar el ciclo de vida de la app
+    implementation("androidx.lifecycle:lifecycle-process:2.8.7")
 
     // CameraX
     implementation(libs.androidx.camera.core)
@@ -81,4 +87,9 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+
+    // Retrofit & Network
+    implementation(libs.retrofit)
+    implementation(libs.retrofit.converter.gson)
+    implementation(libs.okhttp.logging)
 }
